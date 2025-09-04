@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Green Crescent School Tracker</title>
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600&display=swap" rel="stylesheet">
+<script src="https://www.gstatic.com/firebasejs/10.14.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.0/firebase-database-compat.js"></script>
+<style>
+body { font-family:'Poppins',sans-serif; background:#f4f6f8; margin:0; color:#333; }
+h1 { text-align:center; color:#2E7D32; padding:20px 0; }
+.container { max-width:1200px; margin:auto; padding:0 20px; }
+.class-summary, .tracker-card { background:white; border-radius:12px; box-shadow:0 3px 10px rgba(0,0,0,0.1); padding:20px; margin-bottom:20px; }
+.progress-container { height:24px; border-radius:12px; overflow:hidden; background:#e0e0e0; position:relative; margin-top:10px; }
+.progress-pass { background:#4CAF50; height:100%; float:left; transition: width 0.5s ease; }
+.progress-fail { background:#E53935; height:100%; float:left; transition: width 0.5s ease; }
+.progress-text { position:absolute; width:100%; text-align:center; font-weight:bold; color:white; line-height:24px; font-size:14px; }
+.tabs { display:flex; flex-wrap:wrap; gap:5px; margin-bottom:20px; justify-content:center; }
+.tab { padding:8px 16px; border-radius:8px; border:none; cursor:pointer; background:#2E7D32; color:white; font-weight:600; transition:0.2s; }
+.tab.active { background:#1B5E20; }
+.tracker { display:none; }
+.tracker.active { display:block; }
+table { width:100%; border-collapse:collapse; margin-top:15px; }
+th, td { padding:12px; text-align:center; border-bottom:1px solid #ddd; }
+th { background:#2E7D32; color:white; text-transform:uppercase; }
+tr:nth-child(even){ background:#f9f9f9; }
+.toolbar { display:flex; flex-wrap:wrap; gap:10px; margin-bottom:10px; justify-content:center; }
+.toolbar button { padding:6px 12px; border:none; border-radius:8px; cursor:pointer; font-weight:bold; transition:0.2s; }
+.toolbar button:hover { opacity:0.9; transform:scale(1.05); }
+.addBtn { background:#2E7D32; color:white; }
+.pass-btn { background:#4CAF50; color:white; border-radius:6px; padding:4px 8px; margin:1px; }
+.fail-btn { background:#E53935; color:white; border-radius:6px; padding:4px 8px; margin:1px; }
+.undo-btn { background:#FF9800; color:white; border-radius:6px; padding:4px 8px; margin:1px; }
+.remove-btn { background:#757575; color:white; border-radius:6px; padding:4px 8px; margin:1px; }
+.modal { display:none; position:fixed; z-index:1000; left:0; top:0; width:100%; height:100%; background:rgba(0,0,0,0.5); justify-content:center; align-items:center; }
+.modal-content { background:white; padding:20px; border-radius:10px; width:300px; text-align:center; }
+.modal-content input, .modal-content select { width:90%; padding:8px; margin:10px 0; border:1px solid #ccc; border-radius:6px; }
+.modal-content button { margin:5px; padding:6px 12px; border:none; border-radius:6px; cursor:pointer; font-weight:bold; }
+#clearAllBtn { position: fixed; top: 20px; right: 20px; background: #E53935; color: white; border: none; border-radius: 8px; padding: 8px 12px; cursor: pointer; font-weight: bold; z-index: 1000; opacity: 0.8; transition: 0.2s; }
+#clearAllBtn:hover { opacity: 1; transform: scale(1.05); }
+#toast { visibility: hidden; min-width: 220px; background: #333; color: #fff; text-align: center; border-radius: 8px; padding: 12px; position: fixed; z-index: 1000; right: 20px; bottom: 20px; font-size: 14px; opacity: 0; transition: opacity 0.4s, bottom 0.4s; }
+#toast.show { visibility: visible; opacity: 1; bottom: 40px; }
+@media(max-width:768px){ .tabs{flex-direction:column; align-items:center;} table { font-size:12px; } }
+</style>
+</head>
+<body>
+<button id="clearAllBtn">⚠️ Clear All Data</button>
+<div class="container">
+<h1>Green Crescent School Tracker</h1>
+<div class="toolbar" style="justify-content:center; margin-bottom:20px;">
+  <button id="addTeacherBtn" class="addBtn">➕ Add Teacher</button>
+</div>
+<div class="class-summary" id="overall-summary">
+  <div><strong>Overall Passed:</strong> <span id="overall-pass">0</span></div>
+  <div><strong>Overall Failed:</strong> <span id="overall-fail">0</span></div>
+  <div><strong>Overall Total:</strong> <span id="overall-total">0</span></div>
+  <div class="progress-container">
+    <div class="progress-pass" id="overall-passBar" style="width:0%"></div>
+    <div class="progress-fail" id="overall-failBar" style="width:0%"></div>
+    <div class="progress-text" id="overall-progressText">0% Pass | 0% Fail</div>
+  </div>
+  <button onclick="downloadAllCSV()" style="margin-top:10px; background:#1565c0; color:white; border:none; border-radius:6px; padding:6px 12px; font-weight:bold; cursor:pointer;">⬇️ Download All Teachers CSV</button>
+</div>
+<div class="tabs" id="tabs"></div>
+<div id="trackersContainer"></div>
+
+<!-- Modals -->
+<div id="addStudentModal" class="modal">
+  <div class="modal-content">
+    <h3>Add Student</h3>
+    <input type="text" id="studentNameInput" placeholder="Enter student name">
+    <div>
+      <button id="saveStudentBtn" style="background:#2E7D32;color:white;">Save</button>
+      <button id="closeModalBtn" style="background:#aaa;color:white;">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<div id="addTeacherModal" class="modal">
+  <div class="modal-content">
+    <h3>Add Teacher</h3>
+    <input type="text" id="teacherNameInput" placeholder="Enter teacher name">
+    <div>
+      <button id="saveTeacherBtn" style="background:#2E7D32;color:white;">Save</button>
+      <button id="closeTeacherModalBtn" style="background:#aaa;color:white;">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<div id="testModal" class="modal">
+  <div class="modal-content">
+    <h3>Enter Test Details</h3>
+    <select id="testTypeSelect">
+      <option value="" disabled selected>Select Test Type</option>
+      <option value="Page Test">Page Test</option>
+      <option value="Level Test">Level Test</option>
+      <option value="Qaidah Test">Qaidah Test</option>
+      <option value="Quran Test">Quran Test</option>
+    </select>
+    <input type="text" id="testDetailInput" placeholder="Enter Page / Level / Juz number">
+    <div>
+      <button id="confirmTestBtn" style="background:#2E7D32;color:white;">Confirm</button>
+      <button id="cancelTestBtn" style="background:#aaa;color:white;">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+// -------------------- Firebase Config --------------------
+const firebaseConfig = {
+  apiKey: "AIzaSyAhG_3Aa1q2wXF8V2Si_z-P29OaIpodFC8",
+  authDomain: "tracker-52235.firebaseapp.com",
+  databaseURL: "https://tracker-52235-default-rtdb.firebaseio.com",
+  projectId: "tracker-52235",
+  storageBucket: "tracker-52235.appspot.com",
+  messagingSenderId: "90386351880",
+  appId: "1:90386351880:web:933ad2e1b204a111e70ebd",
+  measurementId: "G-DX32RB8GEG"
+};
+firebase.initializeApp(firebaseConfig);
+const db=firebase.database();
+
+// -------------------- Tracker Data --------------------
+let teachers=["Apa Sabeen","Apa Lupa","Apa Akila","Ml Muhammad","Qari Abdullah Hart","Ml Sherjeel","Qari Owais","Qari Moeed","Ml Umayr","Apa Maqadsa","Apa Arwa","Ml Saad","Ml Adil"];
+let trackerData=[]; // per teacher
+let trackerHistory=[]; // undo
+let currentTeacher=0;
+let currentAction=null;
+
+const tabsDiv=document.getElementById("tabs");
+const trackersDiv=document.getElementById("trackersContainer");
+
+// -------------------- Initialize Tabs --------------------
+teachers.forEach((t,i)=>{
+  trackerData[i]={};
+  trackerHistory[i]={};
+  createTeacherTab(t,i);
+  subscribeFirebase(i);
+});
+
+// -------------------- Create Teacher Tab --------------------
+function createTeacherTab(name,index){
+  // Tab button
+  const tabBtn=document.createElement("button");
+  tabBtn.className="tab"; tabBtn.textContent=name;
+  tabBtn.onclick=()=>activateTab(index);
+  tabsDiv.appendChild(tabBtn);
+
+  // Tracker section
+  const tracker=document.createElement("div");
+  tracker.className="tracker"; tracker.id="tracker-"+index;
+  tracker.innerHTML=`
+    <div style="margin-bottom:10px;">
+      <strong>${name} Progress:</strong>
+      <div class="progress-container">
+        <div class="progress-pass" id="teacher-passBar-${index}" style="width:0%"></div>
+        <div class="progress-fail" id="teacher-failBar-${index}" style="width:0%"></div>
+        <div class="progress-text" id="teacher-progressText-${index}">0% Pass | 0% Fail</div>
+      </div>
+    </div>
+    <div class="toolbar">
+      <button onclick="openAddStudent(${index})" class="addBtn">➕ Add Student</button>
+      <button onclick="removeTeacher(${index})" style="background:#757575;color:white;">🗑 Remove Teacher</button>
+      <button onclick="downloadCSV(${index})" style="background:#1565c0;color:white;">⬇️ Download CSV</button>
+    </div>
+    <table id="table-${index}">
+      <thead>
+        <tr>
+          <th>Student</th><th>Pass</th><th>Fail</th><th>Total</th><th>Progress</th><th>Actions</th><th>Test History</th>
+        </tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+  `;
+  trackersDiv.appendChild(tracker);
+  if(index===0) activateTab(0);
+}
+
+// -------------------- Activate Tab --------------------
+function activateTab(index){
+  document.querySelectorAll(".tracker").forEach(t=>t.classList.remove("active"));
+  document.querySelectorAll(".tab").forEach(t=>t.classList.remove("active"));
+  document.getElementById("tracker-"+index).classList.add("active");
+  document.querySelectorAll(".tab")[index].classList.add("active");
+}
+
+// -------------------- Firebase Sync --------------------
+function subscribeFirebase(index){
+  db.ref('teachers/'+index+'/students').on('value', snapshot=>{
+    trackerData[index]=snapshot.val()||{};
+    updateTable(index);
+  });
+}
+function updateFirebase(index,name){
+  db.ref('teachers/'+index+'/students/'+name).set(trackerData[index][name]);
+}
+
+// -------------------- Add Student --------------------
+function openAddStudent(index){
+  currentTeacher=index;
+  document.getElementById("addStudentModal").style.display="flex";
+  document.getElementById("studentNameInput").value="";
+  document.getElementById("studentNameInput").focus();
+}
+document.getElementById("closeModalBtn").onclick=()=>document.getElementById("addStudentModal").style.display="none";
+document.getElementById("saveStudentBtn").onclick=()=>{
+  const name=document.getElementById("studentNameInput").value.trim();
+  if(!name) return alert("Enter a student name!");
+  if(!trackerData[currentTeacher][name]) trackerData[currentTeacher][name]={pass:0,fail:0,tests:[]};
+  if(!trackerHistory[currentTeacher][name]) trackerHistory[currentTeacher][name]=[];
+  updateFirebase(currentTeacher,name);
+  document.getElementById("addStudentModal").style.display="none";
+};
+
+// -------------------- Update Table --------------------
+function updateTable(index){
+  const tbody=document.querySelector("#table-"+index+" tbody"); tbody.innerHTML="";
+  const data=trackerData[index];
+  Object.entries(data||{}).forEach(([name,val])=>{
+    const total=val.pass+val.fail;
+    const passP=total?Math.round(val.pass/total*100):0;
+    const failP=total?100-passP:0;
+    if(!trackerHistory[index][name]) trackerHistory[index][name]=[];
+    const row=document.createElement("tr");
+    row.innerHTML=`
+      <td>${name}</td>
+      <td>${val.pass}</td>
+      <td>${val.fail}</td>
+      <td>${total}</td>
+      <td>
+        <div class="progress-container">
+          <div class="progress-pass" style="width:${passP}%"></div>
+          <div class="progress-fail" style="width:${failP}%"></div>
+          <div class="progress-text">${passP}% Pass | ${failP}% Fail</div>
+        </div>
+      </td>
+      <td>
+        <button class="pass-btn" onclick="openTestModal(${index},'${name}','pass')">✅</button>
+        <button class="fail-btn" onclick="openTestModal(${index},'${name}','fail')">❌</button>
+        <button class="undo-btn" onclick="undoStudent(${index},'${name}')">↩️ Undo</button>
+        <button class="remove-btn" onclick="removeStudent(${index},'${name}')">🗑</button>
+      </td>
+      <td>
+        <button onclick="toggleHistory('${name}-${index}')" style="background:#1565c0;color:white;border:none;padding:4px 8px;border-radius:4px;">🛈 History</button>
+        <div id="history-${name}-${index}" style="display:none;margin-top:5px;font-size:13px;text-align:left;max-height:120px;overflow:auto;">
+        ${(val.tests||[]).map(t=>`${t.result.toUpperCase()} - ${t.type} (${t.detail})`).join("<br>") || "No tests yet"}
+        </div>
+      </td>
+    `;
+    tbody.appendChild(row);
+  });
+  updateTeacherProgress(index);
+  updateOverall();
+}
+
+// -------------------- Open Test Modal --------------------
+function openTestModal(index,name,type){
+  currentTeacher=index; currentAction={name,type};
+  document.getElementById("testModal").style.display="flex";
+  document.getElementById("testTypeSelect").value="";
+  document.getElementById("testDetailInput").value="";
+}
+
+// -------------------- Confirm Test --------------------
+document.getElementById("confirmTestBtn").onclick = () => {
+  const type=document.getElementById("testTypeSelect").value;
+  const detail=document.getElementById("testDetailInput").value.trim();
+  if(!type || !detail) return alert("Select test type and enter detail!");
+  const name=currentAction.name;
+  const action=currentAction.type;
+  if(!trackerHistory[currentTeacher][name]) trackerHistory[currentTeacher][name]=[];
+  trackerHistory[currentTeacher][name].push(JSON.parse(JSON.stringify(trackerData[currentTeacher][name])));
+  if(action==="pass") trackerData[currentTeacher][name].pass++;
+  if(action==="fail") trackerData[currentTeacher][name].fail++;
+  if(!trackerData[currentTeacher][name].tests) trackerData[currentTeacher][name].tests=[];
+  trackerData[currentTeacher][name].tests.push({type,detail,result:action});
+  updateFirebase(currentTeacher,name);
+  updateTable(currentTeacher);
+  document.getElementById("testModal").style.display="none";
+  showToast(`${name} marked ${action.toUpperCase()} for ${type} (${detail})`);
+};
+document.getElementById("cancelTestBtn").onclick=()=>{ document.getElementById("testModal").style.display="none"; };
+
+// -------------------- Undo/Remove --------------------
+function undoStudent(index,name){
+  if(trackerHistory[index][name] && trackerHistory[index][name].length>0){
+    trackerData[index][name]=trackerHistory[index][name].pop();
+    updateFirebase(index,name);
+    updateTable(index);
+    showToast(`${name} action undone`);
+  }
+}
+function removeStudent(index,name){
+  if(confirm(`Remove ${name}?`)){
+    db.ref('teachers/'+index+'/students/'+name).remove();
+  }
+}
+
+// -------------------- Teacher Remove --------------------
+function removeTeacher(index){
+  if(confirm(`Remove ${teachers[index]} and all students?`)){
+    db.ref('teachers/'+index).remove();
+    location.reload();
+  }
+}
+
+// -------------------- Add Teacher --------------------
+const addTeacherModal=document.getElementById("addTeacherModal");
+document.getElementById("addTeacherBtn").onclick=()=>{ addTeacherModal.style.display="flex"; document.getElementById("teacherNameInput").value=""; document.getElementById("teacherNameInput").focus();}
+document.getElementById("closeTeacherModalBtn").onclick=()=>addTeacherModal.style.display="none";
+document.getElementById("saveTeacherBtn").onclick=()=>{
+  const name=document.getElementById("teacherNameInput").value.trim();
+  if(!name) return alert("Enter teacher name!");
+  teachers.push(name); trackerData.push({}); trackerHistory.push({});
+  const index=teachers.length-1;
+  createTeacherTab(name,index);
+  addTeacherModal.style.display="none";
+  db.ref('teachers/'+index).set({students:{}});
+  showToast(`Teacher ${name} added`);
+}
+
+// -------------------- Toggle History --------------------
+function toggleHistory(id){
+  const div=document.getElementById(`history-${id}`);
+  div.style.display=(div.style.display==="none")?"block":"none";
+}
+
+// -------------------- Progress --------------------
+function updateTeacherProgress(index){
+  let totalPass=0,totalFail=0;
+  Object.values(trackerData[index]||{}).forEach(s=>{ totalPass+=s.pass; totalFail+=s.fail; });
+  const total=totalPass+totalFail;
+  const passP=total?Math.round(totalPass/total*100):0;
+  const failP=total?100-passP:0;
+  document.getElementById(`teacher-passBar-${index}`).style.width=passP+"%";
+  document.getElementById(`teacher-failBar-${index}`).style.width=failP+"%";
+  document.getElementById(`teacher-progressText-${index}`).textContent=`${passP}% Pass | ${failP}% Fail`;
+}
+function updateOverall(){
+  let totalPass=0,totalFail=0;
+  trackerData.forEach(d=>{ Object.values(d||{}).forEach(s=>{ totalPass+=s.pass; totalFail+=s.fail; }); });
+  const total=totalPass+totalFail;
+  const passP=total?Math.round(totalPass/total*100):0;
+  const failP=total?100-passP:0;
+  document.getElementById("overall-pass").textContent=totalPass;
+  document.getElementById("overall-fail").textContent=totalFail;
+  document.getElementById("overall-total").textContent=total;
+  document.getElementById("overall-passBar").style.width=passP+"%";
+  document.getElementById("overall-failBar").style.width=failP+"%";
+  document.getElementById("overall-progressText").textContent=`${passP}% Pass | ${failP}% Fail`;
+}
+
+// -------------------- CSV --------------------
+function downloadCSV(index){
+  const today=new Date().toLocaleDateString();
+  let csv="Date,Student,Pass,Fail,Total,Test History\n";
+  Object.entries(trackerData[index]||{}).forEach(([name,s])=>{
+    const history=s.tests.map(t=>`${t.result.toUpperCase()}-${t.type}(${t.detail})`).join(" | ");
+    csv+=`${today},${name},${s.pass},${s.fail},${s.pass+s.fail},"${history}"\n`;
+  });
+  const blob=new Blob([csv],{type:"text/csv"});
+  const link=document.createElement("a");
+  link.href=URL.createObjectURL(blob);
+  link.download=`${teachers[index]}_Tracker_${today}.csv`;
+  link.click();
+}
+function downloadAllCSV(){
+  const today=new Date().toLocaleDateString();
+  let csv="Teacher,Student,Pass,Fail,Total,Test History\n";
+  trackerData.forEach((d,i)=>{
+    Object.entries(d||{}).forEach(([name,s])=>{
+      const history=s.tests.map(t=>`${t.result.toUpperCase()}-${t.type}(${t.detail})`).join(" | ");
+      csv+=`${teachers[i]},${name},${s.pass},${s.fail},${s.pass+s.fail},"${history}"\n`;
+    });
+  });
+  const blob=new Blob([csv],{type:"text/csv"});
+  const link=document.createElement("a");
+  link.href=URL.createObjectURL(blob);
+  link.download=`All_Teachers_Tracker_${today}.csv`;
+  link.click();
+}
+
+// -------------------- Clear All --------------------
+document.getElementById("clearAllBtn").onclick=()=>{
+  if(confirm("Clear all data?")){
+    db.ref('teachers').remove();
+    location.reload();
+  }
+}
+
+// -------------------- Toast --------------------
+function showToast(msg){
+  const toast=document.getElementById("toast");
+  toast.textContent=msg; toast.className="show";
+  setTimeout(()=>{ toast.className=""; },2500);
+}
+
+// -------------------- Close Modals --------------------
+window.onclick=(e)=>{
+  if(e.target===addTeacherModal) addTeacherModal.style.display="none";
+  if(e.target===document.getElementById("addStudentModal")) document.getElementById("addStudentModal").style.display="none";
+  if(e.target===document.getElementById("testModal")) document.getElementById("testModal").style.display="none";
+}
+</script>
+</body>
+</html>
